@@ -1,0 +1,255 @@
+# Mission 5 — The Doorbell’s Ears: Feature Accuracy and Classification
+
+**Course:** AI255TBD — Edge AI Assignment 2  
+**Team:** 29  
+**Hardware:** ESP32-S3 N16R8  
+**Board connection:** COM9, CH343 USB-UART, 2 Mbps
+
+## 1. Aim
+
+The aim of Mission 5 was to evaluate the accuracy of audio features calculated on the ESP32-S3 compared with features calculated on a laptop using NumPy.
+
+We investigated the effects of audio quantisation, scale selection and sampling rate on log-Mel feature accuracy and keyword classification.
+
+We also evaluated whether the ESP32 could provide sufficiently accurate features for a practical doorbell keyword-recognition system.
+
+## 2. Background
+
+The doorbell processes audio locally to identify relevant commands without continuously sending audio to an external computer.
+
+The audio signal is converted into log-Mel filter-bank features. These features describe the energy of different frequency bands and can be used by a classifier to distinguish commands such as “go”, “off”, “on” and “stop”.
+
+Quantisation reduces the number of bits used to represent each audio sample. This can reduce storage and transmission requirements, but it may also introduce quantisation error.
+
+The quantisation formula used was:
+
+\[
+q=\operatorname{clip}\left(
+\operatorname{round}\left(
+\frac{x}{S}(2^{b-1}-1)
+\right),
+-2^{b-1},2^{b-1}-1
+\right)
+\]
+
+The reconstructed signal is:
+
+\[
+\hat{x}=\frac{qS}{2^{b-1}-1}
+\]
+
+where:
+- \(x\) is the original audio sample.
+- \(b\) is the number of bits.
+- \(S\) is the quantisation scale.
+- \(q\) is the quantised sample.
+
+A nearest-centroid classifier was also used. Each audio clip was represented by the mean and standard deviation of its 40 Mel bands, producing an 80-dimensional feature vector.
+
+The training data was standardised using the training-set mean and standard deviation. A centroid was calculated for each class, and test clips were assigned to the nearest centroid.
+
+## 3. Prediction
+
+We predicted that:
+
+1. The ESP32-S3 log-Mel implementation would closely match the laptop NumPy reference when both received identical quantised samples.
+2. Int16 would produce more accurate features than int8 because it provides greater quantisation resolution.
+3. Int8 with a smaller scale could improve accuracy for signals with lower amplitudes, but clipping could increase errors.
+4. Unfiltered 8 kHz sampling would produce less accurate features because frequencies above the new Nyquist frequency could alias into the retained spectrum.
+5. The configuration with the lowest feature error would also provide the most reliable keyword classification.
+
+## 4. Method
+
+### Dataset
+
+We used all 144 Team 26 audio clips.
+
+The dataset contained six classes:
+
+| Class | Number of clips |
+|---|---:|
+| Silence | 24 |
+| Unknown | 24 |
+| Go | 24 |
+| Off | 24 |
+| On | 24 |
+| Stop | 24 |
+| **Total** | **144** |
+
+The original audio was obtained at 16 kHz with anti-alias filtering enabled.
+
+### Experimental configurations
+
+Four configurations were tested:
+
+| Test | Sampling rate | Format | Scale |
+|---|---:|---|---:|
+| Baseline | 16 kHz | int16 | 1.0 |
+| Test 2 | 16 kHz | int8 | 1.0 |
+| Test 3 | 16 kHz | int8 | 0.5 |
+| Test 4 | 8 kHz | int16 | 1.0 |
+
+The 8 kHz test used unfiltered downsampled audio on the board. Its laptop reference used filtered 8 kHz audio.
+
+### Feature extraction
+
+For the 16 kHz tests, the feature settings were:
+
+- Window length: 480 samples (30 ms).
+- Hop length: 320 samples (20 ms).
+- FFT size: 512.
+- Mel bands: 40.
+
+For the 8 kHz test:
+
+- Window length: 240 samples (30 ms).
+- Hop length: 160 samples (20 ms).
+- FFT size: 256.
+- Mel bands: 40.
+
+The same NumPy log-Mel implementation validated in Mission 3 was used as the laptop reference.
+
+We performed two comparisons:
+
+1. Board features versus NumPy features calculated from the same quantised samples. This isolates differences in the board feature implementation.
+2. Board features versus NumPy features calculated from the original float32 audio. This measures the combined effect of quantisation and board processing.
+
+### Classification
+
+For each class, 16 clips were used for training and eight for testing.
+
+This gave:
+
+- Training clips: 96.
+- Testing clips: 48.
+- Six classes represented in both sets.
+
+The classifier was trained using laptop features. It was then evaluated using laptop test features and corresponding board test features.
+
+Frames crossing clip boundaries were excluded when calculating clip-level feature statistics.
+
+## 5. Observations
+
+### Feature comparison
+
+| Configuration | Mean error (dB) | Maximum error (dB) |
+|---|---:|---:|
+| int16, 16 kHz, S=1 | 0.006272 | 0.187164 |
+| int8, 16 kHz, S=1 | 1.995069 | 19.522095 |
+| int8, 16 kHz, S=0.5 | 1.009934 | 31.283323 |
+| int16, 8 kHz, unfiltered | 8.137487 | 51.973557 |
+
+### Board versus NumPy using identical quantised samples
+
+The mean absolute differences were very small:
+
+| Configuration | Mean difference (dB) |
+|---|---:|
+| int16, 16 kHz | 0.00001915 |
+| int8, 16 kHz, S=1 | 0.00001141 |
+| int8, 16 kHz, S=0.5 | 0.00001342 |
+| int16, 8 kHz | 0.00000680 |
+
+This indicates that the ESP32-S3 feature implementation closely matches the NumPy reference when both use identical quantised audio.
+
+### Nearest-centroid classification
+
+| Configuration | Laptop accuracy | Board accuracy |
+|---|---:|---:|
+| int16, 16 kHz, S=1 | 70.83% | 70.83% |
+| int8, 16 kHz, S=1 | 70.83% | 50.00% |
+| int8, 16 kHz, S=0.5 | 70.83% | 68.75% |
+| int16, 8 kHz, unfiltered | 62.50% | 18.75% |
+
+### Per-band observations
+
+For the int16 16 kHz baseline, the highest mean band error was 0.013603 dB in band 39.
+
+For int8 with S=1, band 39 had a mean error of 10.140337 dB.
+
+For int8 with S=0.5, band 39 had a mean error of 5.765491 dB. Its maximum error was 31.283323 dB.
+
+For unfiltered 8 kHz, band 22 had the highest mean error at 35.321934 dB, with a maximum error of 51.973557 dB.
+
+### Per-class observations
+
+The baseline int16 configuration had mean class errors between 0.005489 dB and 0.007989 dB.
+
+The int8 S=1 configuration had mean class errors between 1.776845 dB and 2.488780 dB.
+
+The int8 S=0.5 configuration had mean class errors between 0.887567 dB and 1.169745 dB.
+
+The unfiltered 8 kHz configuration had mean class errors between 7.357310 dB and 9.717446 dB.
+
+### Streaming observations
+
+All four configurations processed the expected number of features without lost features or CRC errors.
+
+The 16 kHz tests produced 7,199 features from the complete concatenated dataset. The 8 kHz test also produced 7,199 features using its shorter window and hop.
+
+The measured average board feature computation times were approximately:
+
+- int16 baseline: 1,854 microseconds in the initial run.
+- int8 S=1: 1,727 microseconds.
+- int8 S=0.5: 1,726 microseconds.
+- 8 kHz int16: 661 microseconds in the corrected run.
+
+## 6. Analysis
+
+The int16 16 kHz baseline produced the best overall result. Its mean feature error was only 0.006272 dB, and the board classifier achieved the same 70.83% accuracy as the laptop classifier.
+
+The very small differences between board and NumPy features on identical quantised samples show that the ESP32-S3 FFT and Mel feature calculations are accurate. The larger differences in the other tests are mainly associated with the input representation and sampling configuration rather than the feature implementation itself.
+
+Int8 with S=1 reduced the available quantisation resolution and produced a mean feature error of 1.995069 dB. The board classifier accuracy fell to 50%.
+
+Reducing the scale to S=0.5 improved the mean feature error to 1.009934 dB and board classification accuracy to 68.75%. However, the original audio contained samples with absolute amplitudes above 0.5. These samples were clipped by the smaller scale, producing a maximum feature error of 31.283323 dB.
+
+The unfiltered 8 kHz configuration performed poorly. Its mean feature error was 8.137487 dB and board classification accuracy was 18.75%. The large errors in several Mel bands are consistent with aliasing introduced by downsampling without anti-alias filtering.
+
+The classification results show that accurate board feature computation is important for reliable recognition. The int16 baseline is the only tested configuration where board and laptop classifier accuracy matched.
+
+The classifier results are based on one deterministic class-balanced train/test split, so they should be treated as measurements for this dataset rather than a guarantee of general performance.
+
+### Selected configuration
+
+The selected configuration for the doorbell is:
+
+- Sampling rate: 16 kHz.
+- Anti-alias filtering: enabled.
+- Audio format: int16.
+- Scale: 1.0.
+- Window: 480 samples.
+- Hop: 320 samples.
+- FFT size: 512.
+- Mel bands: 40.
+
+This configuration achieved the best measured classification accuracy and the smallest overall feature error. It also avoids the clipping risk associated with the smaller int8 scale.
+
+## 7. What we learnt
+
+1. The ESP32-S3 can calculate log-Mel features with very high numerical accuracy compared with a laptop NumPy reference.
+2. Matching the laptop's quantised input is important when isolating feature implementation errors.
+3. Int16 provides much better feature accuracy than int8 in this experiment.
+4. Reducing the int8 scale can improve average accuracy but may introduce severe clipping errors.
+5. Anti-alias filtering is important when reducing the sampling rate.
+6. The 16 kHz int16 configuration achieved 70.83% board classification accuracy, matching the laptop result.
+7. A complete system should consider feature accuracy, classifier accuracy, storage, processing time and transmission reliability together.
+
+The experiment supports using 16 kHz int16 audio with anti-alias filtering as the primary doorbell configuration.
+
+## 8. LLM log
+
+An AI assistant was used to help with:
+
+- Adapting the validated Mission 3 NumPy feature implementation for Mission 5.
+- Preparing the four quantisation and sampling-rate experiments.
+- Developing the nearest-centroid classifier.
+- Debugging the class-balanced training and testing split.
+- Correcting the 8 kHz frame-boundary calculations.
+- Preparing the per-band and per-class error analysis.
+- Interpreting feature errors and classifier results.
+- Drafting the Mission 5 report.
+
+The team ran the experiments on the ESP32-S3, checked the serial output, generated and saved the feature datasets and heatmaps, and obtained the reported measurements.
+
+The AI-assisted code and analysis were checked against the actual experimental outputs before being included in this report.
