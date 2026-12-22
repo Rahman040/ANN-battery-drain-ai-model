@@ -25,3 +25,10 @@ python run_on_board.py --team 26 --port COM8
 ```
 
 Team 26 source: https://github.com/AdityaBelavadi/Assignment-3_4-Edge-AI-AI255TBD-Team26
+
+
+## Team and source-data note
+
+- Submitting team: Team 29 — Department of One.
+- Dataset used: Team 26 dataset, as instructed by the course instructor.
+- Team 26 reference model and benchmark artifacts are stored separately in `team26_reference/` and are identified as reference artifacts, not Team 29's own board measurements.
